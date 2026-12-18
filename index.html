@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan zajęć</title>
+<meta name="theme-color" content="#b3202a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Plan">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Układ: kolumna na całą wysokość. Nagłówek z datą, pasek tygodnia, lista zajęć, dolna nawigacja. */
+:root{
+  --bg:#f5f3ef; --card:#ffffff; --ink:#1d1b20; --muted:#6b6670; --line:#e3dfd8;
+  --accent:#b3202a; --accent-ink:#ffffff; --soft:#f6e3e4;
+  --t-wyk:#2457a6; --t-cw:#1f7a55; --t-lab:#b36a00; --t-proj:#7a3aa8; --t-inne:#6b6670;
+  --f-display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --f-body:"Instrument Sans","Segoe UI",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#131216; --card:#1d1b21; --ink:#f1eef3; --muted:#a29ca9; --line:#2e2b34;
+  --accent:#ff6b72; --accent-ink:#1a0608; --soft:#3a1e22;
+  --t-wyk:#7aa7ff; --t-cw:#5fd0a0; --t-lab:#f0b24d; --t-proj:#c79bf0; --t-inne:#a29ca9; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#131216; --card:#1d1b21; --ink:#f1eef3; --muted:#a29ca9; --line:#2e2b34;
+  --accent:#ff6b72; --accent-ink:#1a0608; --soft:#3a1e22;
+  --t-wyk:#7aa7ff; --t-cw:#5fd0a0; --t-lab:#f0b24d; --t-proj:#c79bf0; --t-inne:#a29ca9; color-scheme:dark;}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.4 var(--f-body);display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<style>
+header{padding:20px 16px 8px;display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.dow{margin:0;font:500 13px/1 var(--f-body);letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+h1{margin:6px 0 0;font:700 30px/1.05 var(--f-display);text-wrap:balance}
+.sub{margin:6px 0 0;color:var(--muted);font-size:14px}
+.today{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:8px 14px;font-weight:600;font-size:14px}
+.strip{display:flex;align-items:center;gap:4px;padding:8px 8px 12px}
+.strip .nav{width:32px;height:44px;border:0;background:none;color:var(--muted);font-size:20px;border-radius:8px}
+.days{flex:1;min-width:0;display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.day{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 6px;border:1px solid transparent;border-radius:12px;background:none;min-width:0}
+.day small{font-size:11px;color:var(--muted);text-transform:uppercase}
+.day b{font:700 17px/1.2 var(--f-display)}
+.day i{width:5px;height:5px;border-radius:50%;background:transparent}
+.day.has i{background:var(--muted)}
+.day.istoday b{color:var(--accent)}
+.day.sel{background:var(--accent);color:var(--accent-ink)}
+.day.sel small,.day.sel b{color:var(--accent-ink)}
+.day.sel.has i{background:var(--accent-ink)}
+</style>
+<header>
+  <div><p class="dow" id="dow"></p><h1 id="h1"></h1><p class="sub" id="sub"></p></div>
+  <button class="today" id="btnToday" type="button">Dziś</button>
+</header>
+<div class="strip" id="strip"></div>
+
+<style>
+main{flex:1;min-height:0;overflow-y:auto;padding:0 16px 16px}
+.banner{background:var(--soft);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:12px}
+.banner button{border:0;background:none;color:var(--accent);font-weight:600;padding:0;text-decoration:underline}
+.list{display:flex;flex-direction:column;gap:10px}
+.card{display:grid;grid-template-columns:62px 1fr;gap:12px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c,var(--t-inne));border-radius:14px;padding:12px 12px 12px 10px}
+.card .tm{font:700 17px/1.1 var(--f-display)}
+.card .tm span{display:block;margin-top:4px;font:500 13px/1 var(--f-body);color:var(--muted)}
+.card h3{margin:0;font:600 16px/1.25 var(--f-body)}
+.meta{margin:4px 0 0;font-size:14px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 10px}
+.tag{font-weight:600;color:var(--c)}
+.card.past{opacity:.55}
+.card.now{border-color:var(--accent);border-left-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.badge{display:inline-block;margin-bottom:6px;padding:2px 8px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:12px;font-weight:600}
+.badge.next{background:var(--soft);color:var(--accent)}
+.empty{text-align:center;color:var(--muted);padding:48px 16px}
+.empty b{display:block;font:700 20px var(--f-display);color:var(--ink);margin-bottom:4px}
+.wk h2{margin:18px 0 8px;font:700 15px var(--f-display);display:flex;justify-content:space-between}
+.wk h2 span{font:500 13px var(--f-body);color:var(--muted)}
+.wk h2.istoday{color:var(--accent)}
+.wk .none{color:var(--muted);font-size:14px;margin:0}
+.w-wyk{--c:var(--t-wyk)}.w-cw{--c:var(--t-cw)}.w-lab{--c:var(--t-lab)}.w-proj{--c:var(--t-proj)}
+</style>
+<main id="main"></main>
+
+<style>
+nav{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);background:var(--card);padding-bottom:env(safe-area-inset-bottom)}
+nav button{border:0;background:none;padding:14px 0;font-weight:600;font-size:14px;color:var(--muted);border-top:3px solid transparent;margin-top:-1px}
+nav button[aria-current="page"]{color:var(--accent);border-top-color:var(--accent)}
+.imp h2{font:700 22px var(--f-display);margin:8px 0 8px}
+.imp ol{padding-left:20px;margin:0 0 16px;display:flex;flex-direction:column;gap:6px}
+.imp .box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+.imp label.file{display:block;text-align:center;background:var(--accent);color:var(--accent-ink);padding:14px;border-radius:12px;font-weight:600}
+.imp input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.imp input[type=file]:focus-visible + label.file{outline:2px solid var(--ink);outline-offset:2px}
+.imp textarea{width:100%;min-height:96px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:10px;font:13px/1.4 ui-monospace,Menlo,monospace}
+.imp .row{display:flex;gap:8px;margin-top:8px}
+.imp .btn{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 14px;font-weight:600}
+.imp .btn.danger{color:var(--accent)}
+.imp p{margin:0 0 8px}
+.msg{font-size:14px;margin-top:8px}
+.msg.err{color:var(--accent)}
+.small{font-size:13px;color:var(--muted)}
+</style>
+<nav aria-label="Widok">
+  <button type="button" data-v="day">Dzień</button>
+  <button type="button" data-v="week">Tydzień</button>
+  <button type="button" data-v="import">Import</button>
+</nav>
+
+<script>
+(function(){
+"use strict";
+var DN=['niedziela','poniedziałek','wtorek','środa','czwartek','piątek','sobota'];
+var DS=['Nd','Pn','Wt','Śr','Cz','Pt','Sb'];
+var MN=['stycznia','lutego','marca','kwietnia','maja','czerwca','lipca','sierpnia','września','października','listopada','grudnia'];
+var KEY='plan_zajec_v1';
+var DAY=864e5;
+
+function sod(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate());}
+function addDays(d,n){return new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);}
+function monday(d){return addDays(sod(d),-((d.getDay()+6)%7));}
+function dkey(d){return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();}
+function p2(n){return (n<10?'0':'')+n;}
+function hm(ms){var d=new Date(ms);return p2(d.getHours())+':'+p2(d.getMinutes());}
+function el(t,c,txt){var e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e;}
+
+/* ---------- ICS ---------- */
+function unesc(s){return s.replace(/\\n/gi,'\n').replace(/\\([,;\\])/g,'$1');}
+function pdt(v){
+  var m=/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/.exec((v||'').trim());
+  if(!m)return null;
+  var y=+m[1],mo=+m[2]-1,d=+m[3],h=+(m[4]||0),mi=+(m[5]||0),s=+(m[6]||0);
+  return m[7]?Date.UTC(y,mo,d,h,mi,s):new Date(y,mo,d,h,mi,s).getTime();
+}
+var BYD={SU:0,MO:1,TU:2,WE:3,TH:4,FR:5,SA:6};
+function expand(ev){
+  var dur=(ev.e!=null?ev.e:ev.s+(ev.allday?DAY:36e5))-ev.s;
+  function mk(s){return {title:ev.title||'(bez nazwy)',loc:ev.loc||'',desc:ev.desc||'',s:s,e:s+dur,allday:!!ev.allday};}
+  if(!ev.rr)return [mk(ev.s)];
+  var r={};ev.rr.split(';').forEach(function(p){var a=p.split('=');r[a[0].toUpperCase()]=a[1];});
+  var S=new Date(ev.s),interval=+(r.INTERVAL||1),count=r.COUNT?+r.COUNT:Infinity;
+  var until=r.UNTIL?pdt(r.UNTIL.length===8?r.UNTIL:r.UNTIL):null;
+  var limit=until!=null?until:ev.s+370*DAY;
+  var by=r.BYDAY?r.BYDAY.split(',').map(function(x){return BYD[x.slice(-2)];}):null;
+  if(r.FREQ!=='WEEKLY'&&r.FREQ!=='DAILY')return [mk(ev.s)];
+  var out=[],n=0,total=Math.min(Math.ceil((limit-ev.s)/DAY)+1,800);
+  for(var i=0;i<total&&out.length<count;i++){
+    var d=new Date(S.getFullYear(),S.getMonth(),S.getDate()+i,S.getHours(),S.getMinutes(),S.getSeconds());
+    if(d.getTime()>limit)break;
+    var ok;
+    if(r.FREQ==='DAILY')ok=i%interval===0;
+    else{
+      var wi=Math.floor(Math.round((monday(d)-monday(S))/DAY)/7);
+      ok=wi%interval===0&&(by?by.indexOf(d.getDay())>=0:d.getDay()===S.getDay());
+    }
+    if(ok&&ev.ex.indexOf(dkey(d))<0)out.push(mk(d.getTime()));
+  }
+  return out;
+}
+function parseICS(txt){
+  var lines=txt.replace(/\r\n?/g,'\n').replace(/\n[ \t]/g,'').split('\n'),out=[],cur=null;
+  lines.forEach(function(ln){
+    if(ln==='BEGIN:VEVENT'){cur={ex:[]};return;}
+    if(ln==='END:VEVENT'){if(cur&&cur.s!=null)out=out.concat(expand(cur));cur=null;return;}
+    if(!cur)return;
+    var i=ln.indexOf(':');if(i<0)return;
+    var name=ln.slice(0,i).split(';')[0].toUpperCase(),val=ln.slice(i+1);
+    if(name==='SUMMARY')cur.title=unesc(val);
+    else if(name==='LOCATION')cur.loc=unesc(val);
+    else if(name==='DESCRIPTION')cur.desc=unesc(val);
+    else if(name==='DTSTART'){cur.s=pdt(val);cur.allday=val.length===8;}
+    else if(name==='DTEND')cur.e=pdt(val);
+    else if(name==='RRULE')cur.rr=val;
+    else if(name==='EXDATE')val.split(',').forEach(function(v){var t=pdt(v);if(t!=null)cur.ex.push(dkey(new Date(t)));});
+  });
+  var seen={};
+  return out.filter(function(e){var k=e.title+'|'+e.s;if(seen[k])return false;seen[k]=1;return true;})
+            .sort(function(a,b){return a.s-b.s;});
+}
+
+/* ---------- dane ---------- */
+var events=[],isSample=false;
+function sample(){
+  var m=monday(new Date()),L=[
+    [0,8,30,10,0,'Analiza matematyczna – wykład','s. 105, bud. Hutnika'],
+    [0,10,15,12,0,'Programowanie obiektowe – laboratorium','s. 12, Centrum Informatyczne'],
+    [1,12,0,13,30,'Fizyka – ćwiczenia','s. 3, bud. Fizyki'],
+    [2,8,30,10,0,'Algebra liniowa – wykład','s. 105, bud. Hutnika'],
+    [2,10,15,11,45,'Algebra liniowa – ćwiczenia','s. 211'],
+    [3,14,0,15,30,'Projekt zespołowy – projekt','s. 22, Centrum Informatyczne'],
+    [4,9,0,10,30,'Fizyka – wykład','s. 105, bud. Hutnika']
+  ];
+  return L.map(function(a){var d=addDays(m,a[0]);
+    return {title:a[5],loc:a[6],desc:'',s:new Date(d.getFullYear(),d.getMonth(),d.getDate(),a[1],a[2]).getTime(),
+            e:new Date(d.getFullYear(),d.getMonth(),d.getDate(),a[3],a[4]).getTime(),allday:false};});
+}
+function load(){
+  try{var raw=localStorage.getItem(KEY);if(raw){var a=JSON.parse(raw);if(Array.isArray(a)&&a.length){events=a;isSample=false;return;}}}catch(e){}
+  events=sample();isSample=true;
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(events));}catch(e){}}
+function forDay(d){var k=dkey(d);return events.filter(function(e){return dkey(new Date(e.s))===k;}).sort(function(a,b){return a.s-b.s;});}
+
+function kind(t){
+  if(/wyk[łl]ad|\(W\)/i.test(t))return ['Wykład','w-wyk'];
+  if(/ćwicz|cwicz|\(Ć\)|\(C\)/i.test(t))return ['Ćwiczenia','w-cw'];
+  if(/lab/i.test(t))return ['Laboratorium','w-lab'];
+  if(/projekt|\(P\)/i.test(t))return ['Projekt','w-proj'];
+  if(/seminar|\(S\)/i.test(t))return ['Seminarium','w-proj'];
+  return ['',''];
+}
+function rel(min){
+  if(min<60)return min+' min';
+  var h=Math.floor(min/60),m=min%60;
+  if(h>=24)return Math.floor(h/24)+' dn.';
+  return h+' godz.'+(m?' '+m+' min':'');
+}
+
+/* ---------- widok ---------- */
+var sel=sod(new Date()),view='day';
+var $=function(id){return document.getElementById(id);};
+
+function card(e,today){
+  var now=Date.now(),c=el('div','card'),k=kind(e.title);
+  if(k[1])c.className+=' '+k[1];
+  var past=e.e<=now&&dkey(new Date(e.s))===dkey(new Date(now));
+  var live=e.s<=now&&now<e.e;
+  if(past)c.className+=' past';
+  if(live)c.className+=' now';
+  var tm=el('div','tm',e.allday?'Cały dzień':hm(e.s));
+  if(!e.allday)tm.appendChild(el('span',null,hm(e.e)));
+  var b=el('div');
+  if(live)b.appendChild(el('span','badge','Trwa teraz'));
+  else if(today&&e.s>now&&e.s-now<12*36e5&&card.nextId===e.s+e.title)b.appendChild(el('span','badge next','Następne za '+rel(Math.ceil((e.s-now)/6e4))));
+  b.appendChild(el('h3',null,e.title));
+  var meta=el('div','meta');
+  if(k[0])meta.appendChild(el('span','tag',k[0]));
+  if(e.loc)meta.appendChild(el('span',null,e.loc));
+  if(meta.childNodes.length)b.appendChild(meta);
+  c.appendChild(tm);c.appendChild(b);return c;
+}
+
+function head(){
+  var t=sod(new Date()),isT=dkey(sel)===dkey(t),list=forDay(sel);
+  $('dow').textContent=DN[sel.getDay()];
+  $('h1').textContent=sel.getDate()+' '+MN[sel.getMonth()]+(sel.getFullYear()!==t.getFullYear()?' '+sel.getFullYear():'');
+  $('sub').textContent=list.length?(list.length+' '+(list.length===1?'zajęcia':(list.length<5?'zajęcia':'zajęć'))+' · '+hm(list[0].s)+'–'+hm(list[list.length-1].e)):'Brak zajęć';
+  $('btnToday').hidden=isT;
+}
+function strip(){
+  var s=$('strip');s.textContent='';
+  var m=monday(sel),t=dkey(new Date());
+  var prev=el('button','nav','‹');prev.type='button';prev.setAttribute('aria-label','Poprzedni tydzień');
+  prev.onclick=function(){sel=addDays(sel,-7);render();};
+  var next=el('button','nav','›');next.type='button';next.setAttribute('aria-label','Następny tydzień');
+  next.onclick=function(){sel=addDays(sel,7);render();};
+  var days=el('div','days');
+  for(var i=0;i<7;i++){
+    var d=addDays(m,i),b=el('button','day');b.type='button';
+    if(forDay(d).length)b.className+=' has';
+    if(dkey(d)===t)b.className+=' istoday';
+    if(dkey(d)===dkey(sel)){b.className+=' sel';b.setAttribute('aria-current','date');}
+    b.appendChild(el('small',null,DS[d.getDay()]));
+    b.appendChild(el('b',null,String(d.getDate())));
+    b.appendChild(el('i'));
+    (function(dd){b.onclick=function(){sel=dd;if(view!=='day')view='day';render();};})(d);
+    days.appendChild(b);
+  }
+  s.appendChild(prev);s.appendChild(days);s.appendChild(next);
+}
+function banner(main){
+  if(!isSample)return;
+  var b=el('div','banner');
+  b.appendChild(document.createTextNode('To przykładowy plan. '));
+  var a=el('button',null,'Wczytaj swój plan z USOS');a.type='button';
+  a.onclick=function(){view='import';render();};
+  b.appendChild(a);main.appendChild(b);
+}
+function dayView(main){
+  banner(main);
+  var list=forDay(sel),today=dkey(sel)===dkey(new Date()),now=Date.now();
+  var nx=list.filter(function(e){return e.s>now;})[0];
+  card.nextId=nx&&!list.some(function(e){return e.s<=now&&now<e.e;})?nx.s+nx.title:null;
+  if(!list.length){
+    var em=el('div','empty');em.appendChild(el('b',null,'Wolne'));
+    em.appendChild(document.createTextNode('Tego dnia nie masz zajęć.'));main.appendChild(em);return;
+  }
+  var w=el('div','list');list.forEach(function(e){w.appendChild(card(e,today));});main.appendChild(w);
+}
+function weekView(main){
+  banner(main);
+  var m=monday(sel),wrap=el('div','wk');card.nextId=null;
+  for(var i=0;i<7;i++){
+    var d=addDays(m,i),l=forDay(d),h=el('h2',dkey(d)===dkey(new Date())?'istoday':'',DN[d.getDay()].charAt(0).toUpperCase()+DN[d.getDay()].slice(1));
+    h.appendChild(el('span',null,d.getDate()+' '+MN[d.getMonth()]));wrap.appendChild(h);
+    if(!l.length){wrap.appendChild(el('p','none','Brak zajęć'));continue;}
+    var w=el('div','list');l.forEach(function(e){w.appendChild(card(e,false));});wrap.appendChild(w);
+  }
+  main.appendChild(wrap);
+}
+function importView(main){
+  var w=el('div','imp');
+  w.appendChild(el('h2',null,'Wczytaj plan z USOS'));
+  var box=el('div','box');
+  var ol=el('ol');
+  ['Zaloguj się do USOSweb Politechniki Śląskiej i otwórz „Mój plan zajęć”.',
+   'Znajdź opcję eksportu planu do kalendarza (iCalendar, plik .ics) i pobierz plik na telefon.',
+   'Wybierz plik poniżej.'].forEach(function(t){ol.appendChild(el('li',null,t));});
+  box.appendChild(ol);
+  var inp=el('input');inp.type='file';inp.id='icsFile';inp.accept='.ics,text/calendar,text/plain';
+  var lab=el('label','file','Wybierz plik .ics');lab.htmlFor='icsFile';
+  box.appendChild(inp);box.appendChild(lab);
+  var msg=el('div','msg');msg.id='msg';msg.setAttribute('role','status');
+  box.appendChild(msg);w.appendChild(box);
+
+  var b2=el('div','box');
+  b2.appendChild(el('p',null,'Albo wklej zawartość pliku .ics'));
+  var ta=el('textarea');ta.id='icsText';ta.setAttribute('aria-label','Zawartość pliku .ics');ta.placeholder='BEGIN:VCALENDAR…';
+  b2.appendChild(ta);
+  var row=el('div','row'),ok=el('button','btn','Wczytaj');ok.type='button';
+  ok.onclick=function(){doImport(ta.value,msg);};
+  row.appendChild(ok);b2.appendChild(row);w.appendChild(b2);
+
+  var b3=el('div','box');
+  b3.appendChild(el('p',null,isSample?'Teraz widzisz plan przykładowy.':'Wczytano zajęć: '+events.length+'.'));
+  b3.appendChild(el('p','small','Plan zapisuje się tylko w przeglądarce na tym urządzeniu. Nic nie jest wysyłane na serwer. Po zmianie planu w USOS wczytaj plik ponownie.'));
+  if(!isSample){
+    var r2=el('div','row'),cl=el('button','btn danger','Usuń wczytany plan');cl.type='button';
+    cl.onclick=function(){try{localStorage.removeItem(KEY);}catch(e){}load();render();};
+    r2.appendChild(cl);b3.appendChild(r2);
+  }
+  w.appendChild(b3);main.appendChild(w);
+  inp.onchange=function(){
+    var f=inp.files&&inp.files[0];if(!f)return;
+    var rd=new FileReader();
+    rd.onload=function(){doImport(String(rd.result),msg);};
+    rd.onerror=function(){msg.className='msg err';msg.textContent='Nie udało się odczytać pliku. Spróbuj pobrać go ponownie.';};
+    rd.readAsText(f);
+  };
+}
+function doImport(text,msg){
+  var list;
+  try{list=parseICS(text);}catch(e){list=[];}
+  if(!list.length){msg.className='msg err';msg.textContent='Nie znalazłem żadnych zajęć w tym pliku. Sprawdź, czy to plik .ics z planem.';return;}
+  events=list;isSample=false;save();
+  sel=sod(new Date());view='day';render();
+}
+
+function render(){
+  head();strip();
+  var main=$('main');main.textContent='';
+  if(view==='day')dayView(main);else if(view==='week')weekView(main);else importView(main);
+  document.querySelectorAll('nav button').forEach(function(b){
+    if(b.dataset.v===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+  });
+}
+document.querySelectorAll('nav button').forEach(function(b){b.onclick=function(){view=b.dataset.v;render();};});
+$('btnToday').onclick=function(){sel=sod(new Date());render();};
+setInterval(function(){if(view!=='import'&&!document.hidden)render();},60000);
+load();render();
+if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){});});}
+})();
+</script>
+</body>
+</html>
