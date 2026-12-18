@@ -334,7 +334,7 @@ function usos(path,params,c){
     if(!r.ok)throw new Error('USOS '+r.status+': '+t.slice(0,200));return t;});});
 }
 function startAuth(ck,cs){
-  return usos('services/oauth/request_token',{oauth_callback:'oob',scopes:'offline_access'},{ck:ck,cs:cs}).then(function(t){
+  return usos('services/oauth/request_token',{oauth_callback:'oob',scopes:'studies|offline_access'},{ck:ck,cs:cs}).then(function(t){
     var q=new URLSearchParams(t);
     if(!q.get('oauth_token'))throw new Error('Nieoczekiwana odpowiedź USOS.');
     setS({ck:ck,cs:cs,rt:q.get('oauth_token'),rts:q.get('oauth_token_secret')});
@@ -363,13 +363,18 @@ function syncUsos(){
   var first=addDays(monday(new Date()),-14),starts=[];
   for(var i=0;i<5;i++)starts.push(ymd(addDays(first,i*28)));
   var all=[];
+  function scopeFail(err){
+    if(/scope_missing|method_forbidden/.test(err.message)){setS({ck:S.ck,cs:S.cs,reauth:1});}
+    throw err;
+  }
   return starts.reduce(function(pr,st){
     return pr.then(function(){
       return ttChunk(S,st,true).catch(function(err){
+        if(/scope_missing/.test(err.message))throw err;
         if(/ 400/.test(err.message))return ttChunk(S,st,false);throw err;
       }).then(function(arr){all=all.concat(arr);});
     });
-  },Promise.resolve()).then(function(){
+  },Promise.resolve()).catch(scopeFail).then(function(){
     var seen={},out=[];
     all.forEach(function(a){
       var s=ptime(a.start_time),e=ptime(a.end_time);if(s==null)return;
@@ -394,6 +399,7 @@ function field(id,label,type){
 function busy(btn,msg,fn){
   btn.disabled=true;msg.className='msg';msg.textContent='Łączę z USOS…';
   fn().then(function(){render();}).catch(function(e){
+    if(getS().reauth){render();return;}
     btn.disabled=false;msg.className='msg err';
     msg.textContent=(e&&e.message?e.message:'Błąd')+(/Failed to fetch|NetworkError|Load failed/i.test(String(e))?' (przeglądarka nie zdołała połączyć się z USOS; sprawdź internet i klucz)':'');
   });
@@ -432,8 +438,11 @@ function usosBox(){
     ol2.appendChild(l1);
     ol2.appendChild(el('li',null,'Wklej klucz i sekret poniżej. Zostają tylko w tej przeglądarce.'));
     box.appendChild(ol2);
-    box.appendChild(field('ck','Klucz (consumer key)'));
-    box.appendChild(field('cs','Sekret (consumer secret)','password'));
+    if(S.reauth){msg.className='msg err';msg.textContent='USOS wymaga nowego uprawnienia do planu zajęć. Kliknij „Połącz z USOS” jeszcze raz i zatwierdź dostęp.';}
+    var f1=field('ck','Klucz (consumer key)'),f2=field('cs','Sekret (consumer secret)','password');
+    if(S.ck)f1.querySelector('input').value=S.ck;
+    if(S.cs)f2.querySelector('input').value=S.cs;
+    box.appendChild(f1);box.appendChild(f2);
     var r3=el('div','row');
     r3.appendChild(btn('Połącz z USOS','',function(b){
       var ck=document.getElementById('ck').value.trim(),cs=document.getElementById('cs').value.trim();
