@@ -353,7 +353,7 @@ function ptime(s){var m=/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))
   return m?new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+(m[6]||0)).getTime():null;}
 function ymd(d){return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());}
 function ttChunk(S,start,withFields){
-  var prm={start:start,days:'28'};
+  var prm={start:start,days:'7'};
   if(withFields)prm.fields='type|start_time|end_time|name|classtype_name|building_name|room_number|group_number';
   return usos('services/tt/user',prm,{ck:S.ck,cs:S.cs,t:S.at,ts:S.ats}).then(JSON.parse);
 }
@@ -361,20 +361,18 @@ function syncUsos(){
   var S=getS();
   if(!S.at)return Promise.reject(new Error('Nie połączono z USOS.'));
   var first=addDays(monday(new Date()),-14),starts=[];
-  for(var i=0;i<5;i++)starts.push(ymd(addDays(first,i*28)));
+  for(var i=0;i<18;i++)starts.push(ymd(addDays(first,i*7)));
   var all=[];
   function scopeFail(err){
     if(/scope_missing|method_forbidden/.test(err.message)){setS({ck:S.ck,cs:S.cs,reauth:1});}
     throw err;
   }
-  return starts.reduce(function(pr,st){
-    return pr.then(function(){
-      return ttChunk(S,st,true).catch(function(err){
-        if(/scope_missing/.test(err.message))throw err;
-        if(/ 400/.test(err.message))return ttChunk(S,st,false);throw err;
-      }).then(function(arr){all=all.concat(arr);});
-    });
-  },Promise.resolve()).catch(scopeFail).then(function(){
+  return Promise.all(starts.map(function(st){
+    return ttChunk(S,st,true).catch(function(err){
+      if(/scope_missing|'days'/.test(err.message))throw err;
+      if(/ 400/.test(err.message))return ttChunk(S,st,false);throw err;
+    }).then(function(arr){all=all.concat(arr);});
+  })).catch(scopeFail).then(function(){
     var seen={},out=[];
     all.forEach(function(a){
       var s=ptime(a.start_time),e=ptime(a.end_time);if(s==null)return;
