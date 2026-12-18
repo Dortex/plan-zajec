@@ -106,6 +106,7 @@ nav button[aria-current="page"]{color:var(--accent);border-top-color:var(--accen
 .imp .btn{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 14px;font-weight:600}
 .imp .btn.danger{color:var(--accent)}
 .imp p{margin:0 0 8px}
+.fld{margin:8px 0}.fld label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}.fld input{width:100%;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:10px;font:15px var(--f-body)}.imp a.lnk{color:var(--accent);font-weight:600}.imp .btn[disabled]{opacity:.5}
 .msg{font-size:14px;margin-top:8px}
 .msg.err{color:var(--accent)}
 .small{font-size:13px;color:var(--muted)}
@@ -307,9 +308,148 @@ function weekView(main){
   }
   main.appendChild(wrap);
 }
+/* ---------- USOS API (OAuth 1.0a, kod PIN, bez serwera) ---------- */
+var UB='https://usosapi.polsl.pl/',SKEY='plan_usos_v1';
+function getS(){try{return JSON.parse(localStorage.getItem(SKEY))||{};}catch(e){return {};}}
+function setS(o){try{localStorage.setItem(SKEY,JSON.stringify(o));}catch(e){}}
+function pct(s){return encodeURIComponent(s).replace(/[!'()*]/g,function(c){return '%'+c.charCodeAt(0).toString(16).toUpperCase();});}
+function b64(buf){var s='',a=new Uint8Array(buf);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s);}
+function hmac(key,text){
+  var enc=new TextEncoder();
+  return crypto.subtle.importKey('raw',enc.encode(key),{name:'HMAC',hash:'SHA-1'},false,['sign'])
+    .then(function(k){return crypto.subtle.sign('HMAC',k,enc.encode(text));}).then(b64);
+}
+function usos(path,params,c){
+  var p={};Object.keys(params).forEach(function(k){p[k]=params[k];});
+  p.oauth_consumer_key=c.ck;p.oauth_nonce=Math.random().toString(36).slice(2)+Date.now().toString(36);
+  p.oauth_timestamp=String(Math.floor(Date.now()/1000));p.oauth_signature_method='HMAC-SHA1';p.oauth_version='1.0';
+  if(c.t)p.oauth_token=c.t;
+  var url=UB+path;
+  var norm=Object.keys(p).sort().map(function(k){return pct(k)+'='+pct(p[k]);}).join('&');
+  return hmac(pct(c.cs)+'&'+pct(c.ts||''),'GET&'+pct(url)+'&'+pct(norm)).then(function(sig){
+    p.oauth_signature=sig;
+    var q=Object.keys(p).map(function(k){return pct(k)+'='+pct(p[k]);}).join('&');
+    return fetch(url+'?'+q);
+  }).then(function(r){return r.text().then(function(t){
+    if(!r.ok)throw new Error('USOS '+r.status+': '+t.slice(0,200));return t;});});
+}
+function startAuth(ck,cs){
+  return usos('services/oauth/request_token',{oauth_callback:'oob',scopes:'offline_access'},{ck:ck,cs:cs}).then(function(t){
+    var q=new URLSearchParams(t);
+    if(!q.get('oauth_token'))throw new Error('Nieoczekiwana odpowiedź USOS.');
+    setS({ck:ck,cs:cs,rt:q.get('oauth_token'),rts:q.get('oauth_token_secret')});
+  });
+}
+function finishAuth(pin){
+  var S=getS();
+  return usos('services/oauth/access_token',{oauth_verifier:pin.trim()},{ck:S.ck,cs:S.cs,t:S.rt,ts:S.rts}).then(function(t){
+    var q=new URLSearchParams(t);
+    if(!q.get('oauth_token'))throw new Error('Nieoczekiwana odpowiedź USOS.');
+    setS({ck:S.ck,cs:S.cs,at:q.get('oauth_token'),ats:q.get('oauth_token_secret')});
+  });
+}
+function nm(x){if(!x)return '';if(typeof x==='string')return x;return x.pl||x.en||'';}
+function ptime(s){var m=/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s||'');
+  return m?new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+(m[6]||0)).getTime():null;}
+function ymd(d){return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());}
+function ttChunk(S,start,withFields){
+  var prm={start:start,days:'28'};
+  if(withFields)prm.fields='type|start_time|end_time|name|classtype_name|building_name|room_number|group_number';
+  return usos('services/tt/user',prm,{ck:S.ck,cs:S.cs,t:S.at,ts:S.ats}).then(JSON.parse);
+}
+function syncUsos(){
+  var S=getS();
+  if(!S.at)return Promise.reject(new Error('Nie połączono z USOS.'));
+  var first=addDays(monday(new Date()),-14),starts=[];
+  for(var i=0;i<5;i++)starts.push(ymd(addDays(first,i*28)));
+  var all=[];
+  return starts.reduce(function(pr,st){
+    return pr.then(function(){
+      return ttChunk(S,st,true).catch(function(err){
+        if(/ 400/.test(err.message))return ttChunk(S,st,false);throw err;
+      }).then(function(arr){all=all.concat(arr);});
+    });
+  },Promise.resolve()).then(function(){
+    var seen={},out=[];
+    all.forEach(function(a){
+      var s=ptime(a.start_time),e=ptime(a.end_time);if(s==null)return;
+      var ct=nm(a.classtype_name),title=nm(a.name)||'(bez nazwy)';
+      if(ct)title+=' – '+ct;
+      var room=a.room_number?'s. '+a.room_number:'';
+      var loc=[a.building_name?nm(a.building_name):'',room].filter(Boolean).join(', ');
+      var k=title+'|'+s;if(seen[k])return;seen[k]=1;
+      out.push({title:title,loc:loc,desc:'',s:s,e:e==null?s+36e5:e,allday:false});
+    });
+    if(!out.length)throw new Error('USOS nie zwrócił żadnych zajęć w tym okresie.');
+    out.sort(function(a,b){return a.s-b.s;});
+    events=out;isSample=false;save();
+    var S2=getS();S2.last=Date.now();setS(S2);
+  });
+}
+function field(id,label,type){
+  var d=el('div','fld'),l=el('label',null,label);l.htmlFor=id;
+  var i=el('input');i.id=id;i.type=type||'text';i.autocomplete='off';i.autocapitalize='off';i.spellcheck=false;
+  d.appendChild(l);d.appendChild(i);return d;
+}
+function busy(btn,msg,fn){
+  btn.disabled=true;msg.className='msg';msg.textContent='Łączę z USOS…';
+  fn().then(function(){render();}).catch(function(e){
+    btn.disabled=false;msg.className='msg err';
+    msg.textContent=(e&&e.message?e.message:'Błąd')+(/Failed to fetch|NetworkError|Load failed/i.test(String(e))?' (przeglądarka nie zdołała połączyć się z USOS; sprawdź internet i klucz)':'');
+  });
+}
+function usosBox(){
+  var S=getS(),box=el('div','box'),msg=el('div','msg');msg.setAttribute('role','status');
+  function btn(txt,cls,fn){var b=el('button','btn'+(cls?' '+cls:''),txt);b.type='button';b.onclick=function(){fn(b);};return b;}
+  if(S.at){
+    box.appendChild(el('p',null,'Połączono z USOS.'));
+    if(S.last)box.appendChild(el('p','small','Ostatnia aktualizacja: '+new Date(S.last).toLocaleString('pl-PL')));
+    var r=el('div','row');
+    r.appendChild(btn('Odśwież plan','',function(b){busy(b,msg,syncUsos);}));
+    r.appendChild(btn('Rozłącz','danger',function(){setS({});render();}));
+    box.appendChild(r);
+  }else if(S.rt){
+    var ol=el('ol');
+    var li=el('li',null,'Otwórz stronę logowania USOS, zaloguj się i zezwól aplikacji na dostęp: ');
+    var a=el('a','lnk','Otwórz USOS');a.href=UB+'services/oauth/authorize?oauth_token='+pct(S.rt);a.target='_blank';a.rel='noopener';
+    li.appendChild(a);ol.appendChild(li);
+    ol.appendChild(el('li',null,'USOS pokaże kod PIN. Wpisz go tutaj.'));
+    box.appendChild(ol);
+    box.appendChild(field('pin','Kod PIN'));
+    var r2=el('div','row');
+    r2.appendChild(btn('Potwierdź','',function(b){
+      var v=document.getElementById('pin').value;
+      if(!v.trim()){msg.className='msg err';msg.textContent='Wpisz kod PIN.';return;}
+      busy(b,msg,function(){return finishAuth(v).then(syncUsos);});
+    }));
+    r2.appendChild(btn('Anuluj','',function(){setS({});render();}));
+    box.appendChild(r2);
+  }else{
+    var ol2=el('ol');
+    var l1=el('li',null,'Zarejestruj własny klucz API na ');
+    var a2=el('a','lnk','usosapi.polsl.pl/developers');a2.href=UB+'developers/';a2.target='_blank';a2.rel='noopener';
+    l1.appendChild(a2);l1.appendChild(document.createTextNode(' (szukaj sekcji z kluczami API). Nazwa dowolna, np. „Mój plan”. Adresu zwrotnego nie potrzebujesz, używamy kodu PIN.'));
+    ol2.appendChild(l1);
+    ol2.appendChild(el('li',null,'Wklej klucz i sekret poniżej. Zostają tylko w tej przeglądarce.'));
+    box.appendChild(ol2);
+    box.appendChild(field('ck','Klucz (consumer key)'));
+    box.appendChild(field('cs','Sekret (consumer secret)','password'));
+    var r3=el('div','row');
+    r3.appendChild(btn('Połącz z USOS','',function(b){
+      var ck=document.getElementById('ck').value.trim(),cs=document.getElementById('cs').value.trim();
+      if(!ck||!cs){msg.className='msg err';msg.textContent='Wpisz klucz i sekret.';return;}
+      busy(b,msg,function(){return startAuth(ck,cs);});
+    }));
+    box.appendChild(r3);
+  }
+  box.appendChild(msg);return box;
+}
+
 function importView(main){
   var w=el('div','imp');
-  w.appendChild(el('h2',null,'Wczytaj plan z USOS'));
+  w.appendChild(el('h2',null,'Plan z USOS'));
+  w.appendChild(usosBox());
+  w.appendChild(el('p','small','Albo bez logowania, z pliku:'));
   var box=el('div','box');
   var ol=el('ol');
   ['Zaloguj się do USOSweb Politechniki Śląskiej i otwórz „Mój plan zajęć”.',
@@ -367,6 +507,7 @@ document.querySelectorAll('nav button').forEach(function(b){b.onclick=function()
 $('btnToday').onclick=function(){sel=sod(new Date());render();};
 setInterval(function(){if(view!=='import'&&!document.hidden)render();},60000);
 load();render();
+if(getS().at){syncUsos().then(function(){if(view!=='import')render();}).catch(function(){});}
 if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){});});}
 })();
 </script>
